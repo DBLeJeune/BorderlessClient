@@ -25,6 +25,8 @@ dependencies {
 	testImplementation 'junit:junit:4.12'
 	testImplementation group: 'net.runelite', name:'client', version: runeLiteVersion
 	testImplementation group: 'net.runelite', name:'jshell', version: runeLiteVersion
+	implementation 'net.java.dev.jna:jna:5.17.0'
+	implementation 'net.java.dev.jna:jna-platform:5.17.0'
 }
 
 group = 'com.example'
@@ -66,4 +68,19 @@ tasks.register('shadowJar', Jar) {
 	group = BasePlugin.BUILD_GROUP
 	archiveClassifier.set('shadow')
 	archiveFileName.set("${rootProject.name}-${project.version}-all.jar")
+}
+
+
+tasks.register('runClient', JavaExec) {
+	group = 'runelite'
+	description = 'Launch RuneLite with BorderlessClient'
+
+	dependsOn testClasses
+
+	classpath = sourceSets.test.runtimeClasspath
+	mainClass = 'com.example.ExamplePluginTest'
+
+	jvmArgs '-ea'
+
+	args '--developer-mode', '--debug'
 }
