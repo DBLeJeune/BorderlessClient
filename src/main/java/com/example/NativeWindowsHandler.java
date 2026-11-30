@@ -19,6 +19,12 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import javax.swing.JFrame;
 
+@SuppressWarnings({
+        "unused",
+        "BooleanMethodIsAlwaysInverted",
+        "FieldCanBeLocal",
+        "LombokGetterMayBeUsed"
+})
 public final class NativeWindowsHandler
 {
     private static final String VERSION = "v0.7.8.1";

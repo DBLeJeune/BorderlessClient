@@ -30,8 +30,6 @@ public class BorderlessResizeHandler
     private Component cursorComponent;
     private Cursor originalComponentCursor;
 
-    private NativeWindowsHandler nativeWindowsHandler;
-
     public BorderlessResizeHandler(
             JFrame frame,
             BorderlessClientConfig config)

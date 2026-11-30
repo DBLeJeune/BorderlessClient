@@ -37,7 +37,9 @@ import net.runelite.client.plugins.PluginDescriptor;
         },
         enabledByDefault = false
 )
+@SuppressWarnings({"unused", "InjectableField"})
 public class BorderlessClientPlugin extends Plugin
+
 {
     private static final String VERSION = "v0.7.8.1";
 
@@ -60,12 +62,15 @@ public class BorderlessClientPlugin extends Plugin
     private static final int DEFAULT_POSITION_Y = 0;
 
     @Inject
+    @SuppressWarnings("unused")
     private Client client;
 
     @Inject
+    @SuppressWarnings("unused")
     private BorderlessClientConfig config;
 
     @Inject
+    @SuppressWarnings("unused")
     private ConfigManager configManager;
 
     @Provides
