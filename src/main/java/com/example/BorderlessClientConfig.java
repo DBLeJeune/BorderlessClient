@@ -110,42 +110,17 @@ public interface BorderlessClientConfig extends Config
 		return true;
 	}
 
-	// ========================================
-	// WINDOWS INTEGRATION
-	// ========================================
+    @ConfigSection(name = "Java snapping", description = "Snap on drag release", position = 8)
+    String snapSection = "snapSection";
 
-	@ConfigSection(
-			name = "Windows integration",
-			description = "Native Windows window management",
-			position = 8
-	)
-	String windowsSection = "windowsSection";
+    @ConfigItem(keyName = "enableJavaSnapping", name = "Enable edge snapping",
+            description = "Snap to monitor edges when releasing an Alt-drag", position = 0, section = snapSection)
+    default boolean enableJavaSnapping() { return true; }
 
-	@ConfigItem(
-			keyName = "enableWindowsSnapping",
-			name = "Enable Windows snapping",
-			description = "Enable native Windows keyboard snapping "
-					+ "and Snap Layouts",
-			position = 0,
-			section = windowsSection
-	)
-	default boolean enableWindowsSnapping()
-	{
-		return true;
-	}
-
-	@ConfigItem(
-			keyName = "nativeWindowDragging",
-			name = "Native window dragging",
-			description = "Use experimental native Windows dragging. "
-					+ "Disable to use Java window movement.",
-			position = 1,
-			section = windowsSection
-	)
-	default boolean nativeWindowDragging()
-	{
-		return false;
-	}
+    @Range(min = 4, max = 64)
+    @ConfigItem(keyName = "snapDistance", name = "Snap distance",
+            description = "Distance from screen edge in Java screen coordinates", position = 1, section = snapSection)
+    default int snapDistance() { return 16; }
 
 	// ========================================
 	// SIDEBAR CONTROLS
