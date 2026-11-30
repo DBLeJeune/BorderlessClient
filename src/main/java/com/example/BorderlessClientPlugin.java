@@ -41,7 +41,7 @@ import net.runelite.client.plugins.PluginDescriptor;
 public class BorderlessClientPlugin extends Plugin
 
 {
-    private static final String VERSION = "v0.8.2";
+    private static final String VERSION = "v0.8.3";
 
     private static final String GROUP =
             "borderlessclient";
@@ -274,6 +274,21 @@ public class BorderlessClientPlugin extends Plugin
             {
                 minimizing = false;
                 System.out.println("[Borderless] Window state: " + e.getOldState() + " -> " + e.getNewState());
+                if ((e.getNewState() & Frame.ICONIFIED) != 0)
+                {
+                    if (correctionTimer != null) correctionTimer.stop();
+                }
+                else if ((e.getOldState() & Frame.ICONIFIED) != 0 && fullscreen)
+                {
+                    JFrame target = frame;
+                    SwingUtilities.invokeLater(() -> {
+                        if (applied && frame == target && target != null && fullscreen
+                                && (target.getExtendedState() & Frame.ICONIFIED) == 0)
+                        {
+                            applyFullscreen();
+                        }
+                    });
+                }
                 updateMaximize();
                 updateExpansion();
             };
@@ -1770,29 +1785,29 @@ public class BorderlessClientPlugin extends Plugin
             return;
         }
 
-        if (fullscreen)
-        {
-            configManager.setConfiguration(
-                    GROUP,
-                    "fullscreen",
-                    false
-            );
-
-            exitFullscreen();
-        }
-
         cancelDrag();
         minimizing = true;
         if (expansionWindow != null) expansionWindow.setVisible(false);
         JFrame target = frame;
         SwingUtilities.invokeLater(() -> {
             if (!applied || frame != target) return;
-            target.setState(Frame.ICONIFIED);
+            if (fullscreen)
+            {
+                // Suspend exclusive fullscreen without changing the saved windowed state.
+                if (correctionTimer != null) correctionTimer.stop();
+                releaseDevice();
+                target.setAlwaysOnTop(windowedAlwaysOnTop);
+            }
+            target.setExtendedState(target.getExtendedState() | Frame.ICONIFIED);
             System.out.println("[Borderless] Iconify requested; state=" + target.getExtendedState());
             Timer check = new Timer(300, e -> {
                 if (frame != target || !applied) return;
                 minimizing = false;
                 System.out.println("[Borderless] Iconify observed state=" + target.getExtendedState());
+                if (fullscreen && (target.getExtendedState() & Frame.ICONIFIED) == 0)
+                {
+                    applyFullscreen();
+                }
                 updateExpansion();
             });
             check.setRepeats(false);
@@ -1827,24 +1842,26 @@ public class BorderlessClientPlugin extends Plugin
             return;
         }
 
+        final JFrame currentFrame = frame;
+
         cancelDrag();
-        frame.setExtendedState(Frame.NORMAL);
+        currentFrame.setExtendedState(Frame.NORMAL);
         if (isManuallyMaximized())
         {
             Rectangle restore = maximizeRestoreBounds;
             manualMaximizedBounds = null;
             maximizeRestoreBounds = null;
-            if (restore != null) frame.setBounds(restore);
+            if (restore != null) currentFrame.setBounds(restore);
         }
         else
         {
-            maximizeRestoreBounds = frame.getBounds();
-            manualMaximizedBounds = JavaWindowSnapHandler.workArea(frame.getGraphicsConfiguration());
-            frame.setBounds(manualMaximizedBounds);
+            maximizeRestoreBounds = currentFrame.getBounds();
+            manualMaximizedBounds = JavaWindowSnapHandler.workArea(currentFrame.getGraphicsConfiguration());
+            currentFrame.setBounds(manualMaximizedBounds);
         }
-        frame.validate();
-        frame.repaint();
-        System.out.println("[Borderless] Maximize/restore bounds=" + frame.getBounds()
+        currentFrame.validate();
+        currentFrame.repaint();
+        System.out.println("[Borderless] Maximize/restore bounds=" + currentFrame.getBounds()
                 + " target=" + manualMaximizedBounds);
         updateMaximize();
         updateExpansion();
@@ -1859,8 +1876,10 @@ public class BorderlessClientPlugin extends Plugin
         if (fullscreen
                 && !switching
                 && !correcting
+                && !minimizing
                 && fullscreenBounds != null
                 && frame != null
+                && (frame.getExtendedState() & Frame.ICONIFIED) == 0
                 && !frame.getBounds().equals(
                 fullscreenBounds)
                 && correctionTimer != null)
@@ -1874,7 +1893,9 @@ public class BorderlessClientPlugin extends Plugin
         if (!fullscreen
                 || switching
                 || correcting
+                || minimizing
                 || frame == null
+                || (frame.getExtendedState() & Frame.ICONIFIED) != 0
                 || fullscreenBounds == null
                 || !frame.isDisplayable()
                 || frame.getBounds().equals(
@@ -1922,7 +1943,9 @@ public class BorderlessClientPlugin extends Plugin
                 || switching
                 || device == null
                 || graphics == null
-                || frame == null)
+                || frame == null
+                || minimizing
+                || (frame.getExtendedState() & Frame.ICONIFIED) != 0)
         {
             return;
         }
@@ -2105,6 +2128,7 @@ public class BorderlessClientPlugin extends Plugin
             return;
         }
 
+        boolean iconified = (frame.getExtendedState() & Frame.ICONIFIED) != 0;
         fullscreen = false;
 
         correctionTimer.stop();
@@ -2132,7 +2156,7 @@ public class BorderlessClientPlugin extends Plugin
             frame.setBounds(windowedBounds);
         }
 
-        frame.setExtendedState(windowedState);
+        frame.setExtendedState(windowedState | (iconified ? Frame.ICONIFIED : 0));
 
         if (resizeHandler != null)
         {
@@ -2144,7 +2168,7 @@ public class BorderlessClientPlugin extends Plugin
 
         frame.validate();
         frame.repaint();
-        frame.requestFocus();
+        if (!iconified) frame.requestFocus();
 
         windowedBounds = null;
     }
