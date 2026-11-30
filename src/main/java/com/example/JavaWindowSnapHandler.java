@@ -1,8 +1,11 @@
 package com.example;
 
+import lombok.extern.slf4j.Slf4j;
+
 import java.awt.*;
 import javax.swing.JFrame;
 
+@Slf4j
 final class JavaWindowSnapHandler
 {
     private JavaWindowSnapHandler() {}
@@ -60,17 +63,17 @@ final class JavaWindowSnapHandler
             Rectangle screen = gc.getBounds();
             if (!screen.contains(pointer)) continue;
             Rectangle r = target(screen, workArea(gc), frame.getBounds(), pointer, distance, frame.getMinimumSize());
-            System.out.println("[Borderless] Snap pointer=" + pointer + " minimum=" + frame.getMinimumSize() + " target=" + r);
+            log.debug("Snap pointer=" + pointer + " minimum=" + frame.getMinimumSize() + " target=" + r);
             if (r != null)
             {
                 frame.setExtendedState(Frame.NORMAL);
                 frame.setBounds(r);
                 frame.validate();
                 frame.repaint();
-                System.out.println("[Borderless] Snap applied bounds=" + frame.getBounds());
+                log.debug("Snap applied bounds=" + frame.getBounds());
             }
             return;
         }
-        System.out.println("[Borderless] Snap skipped: pointer outside monitor bounds " + pointer);
+        log.debug("Snap skipped: pointer outside monitor bounds " + pointer);
     }
 }

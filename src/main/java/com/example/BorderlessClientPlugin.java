@@ -1,6 +1,8 @@
 
 package com.example;
 
+import lombok.extern.slf4j.Slf4j;
+
 import com.google.inject.Inject;
 import com.google.inject.Provides;
 
@@ -22,6 +24,7 @@ import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 
+@Slf4j
 @PluginDescriptor(
         name = "Borderless Client",
         description = "Borderless window, Java edge snapping, "
@@ -34,14 +37,13 @@ import net.runelite.client.plugins.PluginDescriptor;
                 "recording",
                 "windows",
                 "snap"
-        },
-        enabledByDefault = false
+        }
 )
 @SuppressWarnings({"unused", "InjectableField"})
 public class BorderlessClientPlugin extends Plugin
 
 {
-    private static final String VERSION = "v0.8.3";
+    private static final String VERSION = "v0.8.4";
 
     private static final String GROUP =
             "borderlessclient";
@@ -152,7 +154,7 @@ public class BorderlessClientPlugin extends Plugin
         boolean moved = dragMoved;
         cancelDrag();
         int generation = dragGeneration;
-        System.out.println("[Borderless] Drag release: moved=" + moved
+        log.debug("Drag release: moved=" + moved
                 + " snapping=" + config.enableJavaSnapping() + " pointer=" + point);
         if (!moved || !config.enableJavaSnapping()) return;
         SwingUtilities.invokeLater(() -> {
@@ -273,7 +275,7 @@ public class BorderlessClientPlugin extends Plugin
             e ->
             {
                 minimizing = false;
-                System.out.println("[Borderless] Window state: " + e.getOldState() + " -> " + e.getNewState());
+                log.debug("Window state: " + e.getOldState() + " -> " + e.getNewState());
                 if ((e.getNewState() & Frame.ICONIFIED) != 0)
                 {
                     if (correctionTimer != null) correctionTimer.stop();
@@ -1071,9 +1073,7 @@ public class BorderlessClientPlugin extends Plugin
 
         updateExpansion();
 
-        System.out.println(
-                "[Borderless] Expansion button position reset"
-        );
+        log.debug("Expansion button position reset");
     }
 
     // ========================================
@@ -1369,12 +1369,10 @@ public class BorderlessClientPlugin extends Plugin
 
                     e.consume();
 
-                    System.out.println(
-                            "[Borderless] Expansion button position: "
+                    log.debug("Expansion button position: "
                                     + buttonPositionX
                                     + ", "
-                                    + buttonPositionY
-                    );
+                                    + buttonPositionY);
                 }
             };
 
@@ -1799,11 +1797,11 @@ public class BorderlessClientPlugin extends Plugin
                 target.setAlwaysOnTop(windowedAlwaysOnTop);
             }
             target.setExtendedState(target.getExtendedState() | Frame.ICONIFIED);
-            System.out.println("[Borderless] Iconify requested; state=" + target.getExtendedState());
+            log.debug("Iconify requested; state=" + target.getExtendedState());
             Timer check = new Timer(300, e -> {
                 if (frame != target || !applied) return;
                 minimizing = false;
-                System.out.println("[Borderless] Iconify observed state=" + target.getExtendedState());
+                log.debug("Iconify observed state=" + target.getExtendedState());
                 if (fullscreen && (target.getExtendedState() & Frame.ICONIFIED) == 0)
                 {
                     applyFullscreen();
@@ -1861,7 +1859,7 @@ public class BorderlessClientPlugin extends Plugin
         }
         currentFrame.validate();
         currentFrame.repaint();
-        System.out.println("[Borderless] Maximize/restore bounds=" + currentFrame.getBounds()
+        log.debug("Maximize/restore bounds=" + currentFrame.getBounds()
                 + " target=" + manualMaximizedBounds);
         updateMaximize();
         updateExpansion();
@@ -2042,34 +2040,24 @@ public class BorderlessClientPlugin extends Plugin
             frame.validate();
             frame.repaint();
 
-            System.out.println(
-                    "[Borderless] Fullscreen implementation: "
+            log.debug("Fullscreen implementation: "
                             + (compatibility
                             ? "OBS-compatible borderless"
-                            : "Legacy fullscreen")
-            );
+                            : "Legacy fullscreen"));
 
-            System.out.println(
-                    "[Borderless] Taskbar: "
+            log.debug("Taskbar: "
                             + (hideTaskbar
                             ? "Hidden"
-                            : "Visible")
-            );
+                            : "Visible"));
 
-            System.out.println(
-                    "[Borderless] Exclusive fullscreen active: "
-                            + (device.getFullScreenWindow() == frame)
-            );
+            log.debug("Exclusive fullscreen active: "
+                            + (device.getFullScreenWindow() == frame));
 
-            System.out.println(
-                    "[Borderless] Fullscreen monitor: "
-                            + device.getIDstring()
-            );
+            log.debug("Fullscreen monitor: "
+                            + device.getIDstring());
 
-            System.out.println(
-                    "[Borderless] Fullscreen bounds: "
-                            + fullscreenBounds
-            );
+            log.debug("Fullscreen bounds: "
+                            + fullscreenBounds);
         }
         finally
         {
@@ -2289,7 +2277,7 @@ public class BorderlessClientPlugin extends Plugin
                     // Do not discard a drag before its release is observed.
                     if (dragging)
                     {
-                        System.out.println("[Borderless] Focus lost during drag");
+                        log.debug("Focus lost during drag");
                     }
 
                     if (buttonDragging)
@@ -2361,7 +2349,7 @@ public class BorderlessClientPlugin extends Plugin
                     dragging = true;
                     dragStart = e.getLocationOnScreen();
                     dragOrigin = frame.getLocation();
-                    System.out.println("[Borderless] Drag started at " + dragStart);
+                    log.debug("Drag started at " + dragStart);
 
                     dragOffset =
                             e.getLocationOnScreen();
@@ -2566,26 +2554,18 @@ public class BorderlessClientPlugin extends Plugin
         frame.revalidate();
         frame.repaint();
 
-        System.out.println(
-                "[Borderless] " + VERSION + " enabled"
-        );
+        log.info("{} enabled", VERSION);
 
-        System.out.println(
-                "[Borderless] OBS compatibility mode: "
-                        + config.obsCompatibilityMode()
-        );
+        log.debug("OBS compatibility mode: "
+                        + config.obsCompatibilityMode());
 
-        System.out.println(
-                "[Borderless] Sidebar detected: "
-                        + (sidebar != null)
-        );
+        log.debug("Sidebar detected: "
+                        + (sidebar != null));
 
-        System.out.println(
-                "[Borderless] Expansion button position: "
+        log.debug("Expansion button position: "
                         + buttonPositionX
                         + ", "
-                        + buttonPositionY
-        );
+                        + buttonPositionY);
     }
 
     // ========================================
@@ -2886,8 +2866,6 @@ public class BorderlessClientPlugin extends Plugin
         manualMaximizedBounds = null;
         correctionTimer = null;
 
-        System.out.println(
-                "[Borderless] " + VERSION + " disabled"
-        );
+        log.info("{} disabled", VERSION);
     }
 }
