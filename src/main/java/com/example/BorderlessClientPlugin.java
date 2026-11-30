@@ -18,6 +18,8 @@ import javax.swing.*;
 
 import net.runelite.api.Client;
 import net.runelite.client.config.ConfigManager;
+import net.runelite.client.input.KeyManager;
+import net.runelite.client.input.KeyListener;
 import net.runelite.client.config.Keybind;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
@@ -43,7 +45,7 @@ import net.runelite.client.plugins.PluginDescriptor;
 public class BorderlessClientPlugin extends Plugin
 
 {
-    private static final String VERSION = "v0.8.4";
+    private static final String VERSION = "v0.8.6";
 
     private static final String GROUP =
             "borderlessclient";
@@ -74,6 +76,9 @@ public class BorderlessClientPlugin extends Plugin
     @Inject
     @SuppressWarnings("unused")
     private ConfigManager configManager;
+
+    @Inject
+    private KeyManager keyManager;
 
     @Provides
     BorderlessClientConfig provideConfig(
@@ -1501,7 +1506,7 @@ public class BorderlessClientPlugin extends Plugin
         {
             tooltip =
                     "<html>"
-                            + "Expand RuneLite sidebar"
+                            + "Expand RuneLite sidebar (or use RuneLite sidebar shortcut)"
                             + "<br>Hold reposition hotkey and drag to move"
                             + "<br>Right-click for positioning options"
                             + "</html>";
@@ -1510,7 +1515,7 @@ public class BorderlessClientPlugin extends Plugin
         {
             tooltip =
                     "<html>"
-                            + "Expand RuneLite sidebar"
+                            + "Expand RuneLite sidebar (or use RuneLite sidebar shortcut)"
                             + "<br>Button position locked or movement disabled"
                             + "<br>Right-click for positioning options"
                             + "</html>";
@@ -1555,7 +1560,7 @@ public class BorderlessClientPlugin extends Plugin
 
         expansionButton = button(
                 symbol("expand"),
-                "Expand RuneLite sidebar",
+                "Expand RuneLite sidebar (or use RuneLite sidebar shortcut)",
                 () ->
                 {
                     if (buttonDragging
@@ -1686,35 +1691,7 @@ public class BorderlessClientPlugin extends Plugin
         }
         else
         {
-            long now = System.currentTimeMillis();
-
-            int mods = InputEvent.CTRL_DOWN_MASK;
-
-            KeyboardFocusManager k =
-                    KeyboardFocusManager
-                            .getCurrentKeyboardFocusManager();
-
-            k.dispatchEvent(
-                    new KeyEvent(
-                            canvas,
-                            KeyEvent.KEY_PRESSED,
-                            now,
-                            mods,
-                            KeyEvent.VK_F11,
-                            KeyEvent.CHAR_UNDEFINED
-                    )
-            );
-
-            k.dispatchEvent(
-                    new KeyEvent(
-                            canvas,
-                            KeyEvent.KEY_RELEASED,
-                            now,
-                            mods,
-                            KeyEvent.VK_F11,
-                            KeyEvent.CHAR_UNDEFINED
-                    )
-            );
+            log.debug("Original sidebar action unavailable; use RuneLite's sidebar shortcut");
         }
 
         SwingUtilities.invokeLater(
@@ -1751,7 +1728,8 @@ public class BorderlessClientPlugin extends Plugin
                             || t.contains("expand")
                             || t.contains("show")
                             || t.contains("open")
-                            || t.contains("collapse")))
+                            || t.contains("collapse")
+                            || t.contains("close")))
                     {
                         return b;
                     }
@@ -2178,84 +2156,59 @@ public class BorderlessClientPlugin extends Plugin
     // KEYBOARD HOTKEYS
     // ========================================
 
-    private final KeyEventDispatcher keys =
-            e ->
+    private final KeyListener keys = new KeyListener()
+    {
+        // These shortcuts manage the window, including at the login screen.
+        @Override
+        public boolean isEnabledOnLoginScreen()
+        {
+            return true;
+        }
+
+        @Override
+        public void keyPressed(KeyEvent e)
+        {
+            if (!applied || frame == null) return;
+            int code = e.getKeyCode();
+            if (consumed.contains(code)) { e.consume(); return; }
+            boolean first = pressed.add(code);
+            if (matches(config.fullscreenHotkey(), e))
             {
-                if (!applied || frame == null)
-                {
-                    return false;
-                }
+                consumed.add(code);
+                e.consume();
+                if (first) SwingUtilities.invokeLater(() -> {
+                    log.debug("Fullscreen hotkey received");
+                    if (applied) configManager.setConfiguration(GROUP, "fullscreen", !config.fullscreen());
+                });
+            }
+            else if (fullscreen && matches(config.taskbarHotkey(), e))
+            {
+                consumed.add(code);
+                e.consume();
+                if (first) SwingUtilities.invokeLater(() -> {
+                    log.debug("Taskbar hotkey received");
+                    if (applied && fullscreen) configManager.setConfiguration(GROUP, "hideTaskbar", !config.hideTaskbar());
+                });
+            }
+        }
 
-                int code = e.getKeyCode();
+        @Override
+        public void keyReleased(KeyEvent e)
+        {
+            pressed.remove(e.getKeyCode());
+            if (consumed.remove(e.getKeyCode())) e.consume();
+        }
 
-                if (e.getID() == KeyEvent.KEY_RELEASED)
-                {
-                    pressed.remove(code);
+        @Override
+        public void keyTyped(KeyEvent e) { }
 
-                    if (consumed.remove(code))
-                    {
-                        e.consume();
-                        return true;
-                    }
-
-                    return false;
-                }
-
-                if (!frame.isFocused()
-                        || e.getID() != KeyEvent.KEY_PRESSED)
-                {
-                    return false;
-                }
-
-                if (consumed.contains(code))
-                {
-                    e.consume();
-                    return true;
-                }
-
-                boolean first = pressed.add(code);
-
-                if (matches(
-                        config.fullscreenHotkey(),
-                        e))
-                {
-                    consumed.add(code);
-
-                    if (first)
-                    {
-                        configManager.setConfiguration(
-                                GROUP,
-                                "fullscreen",
-                                !config.fullscreen()
-                        );
-                    }
-
-                    e.consume();
-                    return true;
-                }
-
-                if (fullscreen
-                        && matches(
-                        config.taskbarHotkey(),
-                        e))
-                {
-                    consumed.add(code);
-
-                    if (first)
-                    {
-                        configManager.setConfiguration(
-                                GROUP,
-                                "hideTaskbar",
-                                !config.hideTaskbar()
-                        );
-                    }
-
-                    e.consume();
-                    return true;
-                }
-
-                return false;
-            };
+        @Override
+        public void focusLost()
+        {
+            pressed.clear();
+            consumed.clear();
+        }
+    };
 
     // ========================================
     // WINDOW FOCUS
@@ -2472,9 +2425,7 @@ public class BorderlessClientPlugin extends Plugin
                 dragListener
         );
 
-        KeyboardFocusManager
-                .getCurrentKeyboardFocusManager()
-                .addKeyEventDispatcher(keys);
+        keyManager.registerKeyListener(keys);
 
         frame.addWindowFocusListener(
                 focusListener
@@ -2780,9 +2731,7 @@ public class BorderlessClientPlugin extends Plugin
                 dragListener
         );
 
-        KeyboardFocusManager
-                .getCurrentKeyboardFocusManager()
-                .removeKeyEventDispatcher(keys);
+        keyManager.unregisterKeyListener(keys);
 
         frame.removeWindowFocusListener(
                 focusListener
