@@ -1,4 +1,3 @@
-
 package com.example;
 
 import java.awt.AWTEvent;
@@ -112,11 +111,44 @@ public class BorderlessResizeHandler
                             : null;
         }
 
-        source.setCursor(
-                Cursor.getPredefinedCursor(
-                        cursorDirection
-                )
-        );
+        switch (cursorDirection)
+        {
+            case Cursor.N_RESIZE_CURSOR:
+                source.setCursor(Cursor.getPredefinedCursor(Cursor.N_RESIZE_CURSOR));
+                break;
+
+            case Cursor.NE_RESIZE_CURSOR:
+                source.setCursor(Cursor.getPredefinedCursor(Cursor.NE_RESIZE_CURSOR));
+                break;
+
+            case Cursor.E_RESIZE_CURSOR:
+                source.setCursor(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR));
+                break;
+
+            case Cursor.SE_RESIZE_CURSOR:
+                source.setCursor(Cursor.getPredefinedCursor(Cursor.SE_RESIZE_CURSOR));
+                break;
+
+            case Cursor.S_RESIZE_CURSOR:
+                source.setCursor(Cursor.getPredefinedCursor(Cursor.S_RESIZE_CURSOR));
+                break;
+
+            case Cursor.SW_RESIZE_CURSOR:
+                source.setCursor(Cursor.getPredefinedCursor(Cursor.SW_RESIZE_CURSOR));
+                break;
+
+            case Cursor.W_RESIZE_CURSOR:
+                source.setCursor(Cursor.getPredefinedCursor(Cursor.W_RESIZE_CURSOR));
+                break;
+
+            case Cursor.NW_RESIZE_CURSOR:
+                source.setCursor(Cursor.getPredefinedCursor(Cursor.NW_RESIZE_CURSOR));
+                break;
+
+            default:
+                restoreCursor();
+                break;
+        }
     }
 
     @Override
@@ -370,7 +402,6 @@ public class BorderlessResizeHandler
 
         frame.setBounds(bounds);
     }
-
     public boolean isResizing()
     {
         return resizing;
