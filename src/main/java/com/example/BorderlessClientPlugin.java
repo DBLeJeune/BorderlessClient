@@ -24,7 +24,7 @@ import net.runelite.client.plugins.PluginDescriptor;
 
 @PluginDescriptor(
         name = "Borderless Client",
-        description = "Borderless window, native Windows snapping, "
+        description = "Borderless window, Java edge snapping, "
                 + "OBS-compatible fullscreen and movable sidebar controls",
         tags = {
                 "window",
@@ -41,7 +41,7 @@ import net.runelite.client.plugins.PluginDescriptor;
 public class BorderlessClientPlugin extends Plugin
 
 {
-    private static final String VERSION = "v0.7.8.1";
+    private static final String VERSION = "v0.8.3";
 
     private static final String GROUP =
             "borderlessclient";
@@ -109,6 +109,7 @@ public class BorderlessClientPlugin extends Plugin
     private Rectangle windowedBounds;
     private Rectangle fullscreenBounds;
     private Rectangle maximizeRestoreBounds;
+    private Rectangle manualMaximizedBounds;
 
     private GraphicsDevice device;
     private GraphicsConfiguration graphics;
@@ -117,9 +118,49 @@ public class BorderlessClientPlugin extends Plugin
 
     private BorderlessResizeHandler resizeHandler;
 
-    // V0.7.8 native Windows integration.
+    private boolean dragMoved;
+    private Point dragStart;
+    private Point dragOrigin;
+    private boolean minimizing;
+    private int dragGeneration;
+    private final AWTEventListener releaseObserver = event -> {
+        if (event instanceof MouseEvent && dragging)
+        {
+            MouseEvent mouse = (MouseEvent) event;
+            if (mouse.getID() == MouseEvent.MOUSE_RELEASED
+                    && mouse.getButton() == MouseEvent.BUTTON1)
+            {
+                Point point = mouse.getLocationOnScreen();
+                finishDrag(point);
+            }
+        }
+    };
 
-    private NativeWindowsHandler nativeWindowsHandler;
+    private void cancelDrag()
+    {
+        dragging = false;
+        dragMoved = false;
+        dragOffset = null;
+        dragStart = null;
+        dragOrigin = null;
+        dragGeneration++;
+    }
+
+    private void finishDrag(Point point)
+    {
+        if (!dragging) return;
+        boolean moved = dragMoved;
+        cancelDrag();
+        int generation = dragGeneration;
+        System.out.println("[Borderless] Drag release: moved=" + moved
+                + " snapping=" + config.enableJavaSnapping() + " pointer=" + point);
+        if (!moved || !config.enableJavaSnapping()) return;
+        SwingUtilities.invokeLater(() -> {
+            if (!applied || fullscreen || frame == null || generation != dragGeneration) return;
+            JavaWindowSnapHandler.snap(frame, point, config.snapDistance());
+            updateMaximize();
+        });
+    }
 
     private Timer correctionTimer;
     private Timer sidebarTimer;
@@ -231,6 +272,23 @@ public class BorderlessClientPlugin extends Plugin
     private final WindowStateListener stateListener =
             e ->
             {
+                minimizing = false;
+                System.out.println("[Borderless] Window state: " + e.getOldState() + " -> " + e.getNewState());
+                if ((e.getNewState() & Frame.ICONIFIED) != 0)
+                {
+                    if (correctionTimer != null) correctionTimer.stop();
+                }
+                else if ((e.getOldState() & Frame.ICONIFIED) != 0 && fullscreen)
+                {
+                    JFrame target = frame;
+                    SwingUtilities.invokeLater(() -> {
+                        if (applied && frame == target && target != null && fullscreen
+                                && (target.getExtendedState() & Frame.ICONIFIED) == 0)
+                        {
+                            applyFullscreen();
+                        }
+                    });
+                }
                 updateMaximize();
                 updateExpansion();
             };
@@ -242,6 +300,7 @@ public class BorderlessClientPlugin extends Plugin
                 public void componentMoved(ComponentEvent e)
                 {
                     scheduleCorrection();
+                    updateMaximize();
                     updateExpansion();
                 }
 
@@ -249,6 +308,7 @@ public class BorderlessClientPlugin extends Plugin
                 public void componentResized(ComponentEvent e)
                 {
                     scheduleCorrection();
+                    updateMaximize();
                     updateExpansion();
                 }
 
@@ -264,166 +324,6 @@ public class BorderlessClientPlugin extends Plugin
                     updateExpansion();
                 }
             };
-
-    // ========================================
-    // V0.7.8 NATIVE WINDOWS INTEGRATION
-    // ========================================
-
-    private void installNativeWindows()
-    {
-        if (frame == null
-                || fullscreen
-                || !config.enableWindowsSnapping())
-        {
-            return;
-        }
-
-        try
-        {
-            if (nativeWindowsHandler == null)
-            {
-                nativeWindowsHandler =
-                        new NativeWindowsHandler(frame);
-            }
-
-            if (!nativeWindowsHandler.isInstalled())
-            {
-                boolean success =
-                        nativeWindowsHandler.install();
-
-                if (!success)
-                {
-                    System.out.println(
-                            "[Borderless] Using Java window management"
-                    );
-                }
-            }
-            else if (!nativeWindowsHandler.isActive())
-            {
-                nativeWindowsHandler.resume();
-            }
-        }
-        catch (RuntimeException | LinkageError e)
-        {
-            System.err.println(
-                    "[Borderless] Native Windows error: "
-                            + e
-            );
-
-            removeNativeWindows();
-        }
-    }
-
-    // ========================================
-    // SUSPEND NATIVE WINDOWS INTEGRATION
-    // ========================================
-
-    private void suspendNativeWindows()
-    {
-        if (nativeWindowsHandler == null)
-        {
-            return;
-        }
-
-        try
-        {
-            nativeWindowsHandler.uninstall();
-        }
-        catch (RuntimeException | LinkageError e)
-        {
-            System.err.println(
-                    "[Borderless] Native suspension failed: "
-                            + e
-            );
-        }
-    }
-
-    // ========================================
-    // REMOVE NATIVE WINDOWS INTEGRATION
-    // ========================================
-
-    private void removeNativeWindows()
-    {
-        if (nativeWindowsHandler == null)
-        {
-            return;
-        }
-
-        try
-        {
-            nativeWindowsHandler.uninstall();
-
-            if (!nativeWindowsHandler.isInstalled())
-            {
-                nativeWindowsHandler = null;
-            }
-            else
-            {
-                System.err.println(
-                        "[Borderless] Native handler remains installed"
-                );
-            }
-        }
-        catch (RuntimeException | LinkageError e)
-        {
-            System.err.println(
-                    "[Borderless] Native cleanup failed: "
-                            + e
-            );
-        }
-    }
-
-    // ========================================
-    // UPDATE NATIVE WINDOWS SETTINGS
-    // ========================================
-
-    private void updateNativeWindows()
-    {
-        if (!applied || frame == null)
-        {
-            return;
-        }
-
-        if (fullscreen
-                || !config.enableWindowsSnapping())
-        {
-            suspendNativeWindows();
-        }
-        else
-        {
-            installNativeWindows();
-        }
-    }
-
-    // ========================================
-    // BEGIN NATIVE WINDOWS DRAGGING
-    // ========================================
-
-    private boolean beginNativeWindowDrag()
-    {
-        if (fullscreen
-                || !config.enableWindowsSnapping()
-                || !config.nativeWindowDragging()
-                || nativeWindowsHandler == null
-                || !nativeWindowsHandler.isActive())
-        {
-            return false;
-        }
-
-        try
-        {
-            return nativeWindowsHandler.beginNativeDrag();
-        }
-        catch (RuntimeException | LinkageError e)
-        {
-            System.err.println(
-                    "[Borderless] Native drag failed: "
-                            + e
-            );
-
-            return false;
-        }
-    }
 
     // ========================================
     // FIND RUNELITE SIDEBAR
@@ -807,6 +707,14 @@ public class BorderlessClientPlugin extends Plugin
                     tip = "RuneLite control";
                 }
 
+                String normalizedTip = tip.trim().toLowerCase(Locale.ROOT);
+                if (normalizedTip.equals("minimize") || normalizedTip.equals("maximize")
+                        || normalizedTip.equals("restore") || normalizedTip.equals("restore window")
+                        || normalizedTip.equals("close") || normalizedTip.equals("close runelite"))
+                {
+                    continue;
+                }
+
                 JButton proxy = button(
                         scaled(b.getIcon()),
                         tip,
@@ -1047,6 +955,7 @@ public class BorderlessClientPlugin extends Plugin
 
         boolean restore =
                 fullscreen
+                        || isManuallyMaximized()
                         || (frame.getExtendedState()
                         & Frame.MAXIMIZED_BOTH)
                         == Frame.MAXIMIZED_BOTH;
@@ -1713,7 +1622,8 @@ public class BorderlessClientPlugin extends Plugin
                         && (!sidebar.isShowing()
                         || sidebar.getWidth() <= 0
                         || sidebar.getHeight() <= 0)
-                        && !switching;
+                        && !switching
+                        && !minimizing;
 
         if (!show)
         {
@@ -1875,28 +1785,44 @@ public class BorderlessClientPlugin extends Plugin
             return;
         }
 
-        if (fullscreen)
-        {
-            configManager.setConfiguration(
-                    GROUP,
-                    "fullscreen",
-                    false
-            );
-
-            exitFullscreen();
-        }
-
-        frame.setExtendedState(
-                frame.getExtendedState()
-                        | Frame.ICONIFIED
-        );
-
-        updateExpansion();
+        cancelDrag();
+        minimizing = true;
+        if (expansionWindow != null) expansionWindow.setVisible(false);
+        JFrame target = frame;
+        SwingUtilities.invokeLater(() -> {
+            if (!applied || frame != target) return;
+            if (fullscreen)
+            {
+                // Suspend exclusive fullscreen without changing the saved windowed state.
+                if (correctionTimer != null) correctionTimer.stop();
+                releaseDevice();
+                target.setAlwaysOnTop(windowedAlwaysOnTop);
+            }
+            target.setExtendedState(target.getExtendedState() | Frame.ICONIFIED);
+            System.out.println("[Borderless] Iconify requested; state=" + target.getExtendedState());
+            Timer check = new Timer(300, e -> {
+                if (frame != target || !applied) return;
+                minimizing = false;
+                System.out.println("[Borderless] Iconify observed state=" + target.getExtendedState());
+                if (fullscreen && (target.getExtendedState() & Frame.ICONIFIED) == 0)
+                {
+                    applyFullscreen();
+                }
+                updateExpansion();
+            });
+            check.setRepeats(false);
+            check.start();
+        });
     }
 
     // ========================================
     // MAXIMIZE / RESTORE WINDOW
     // ========================================
+
+    private boolean isManuallyMaximized()
+    {
+        return frame != null && manualMaximizedBounds != null;
+    }
 
     private void maximize()
     {
@@ -1916,31 +1842,27 @@ public class BorderlessClientPlugin extends Plugin
             return;
         }
 
-        if ((frame.getExtendedState()
-                & Frame.MAXIMIZED_BOTH)
-                == Frame.MAXIMIZED_BOTH)
+        final JFrame currentFrame = frame;
+
+        cancelDrag();
+        currentFrame.setExtendedState(Frame.NORMAL);
+        if (isManuallyMaximized())
         {
-            frame.setExtendedState(Frame.NORMAL);
-
-            if (maximizeRestoreBounds != null)
-            {
-                frame.setBounds(
-                        maximizeRestoreBounds
-                );
-
-                maximizeRestoreBounds = null;
-            }
+            Rectangle restore = maximizeRestoreBounds;
+            manualMaximizedBounds = null;
+            maximizeRestoreBounds = null;
+            if (restore != null) currentFrame.setBounds(restore);
         }
         else
         {
-            maximizeRestoreBounds =
-                    frame.getBounds();
-
-            frame.setExtendedState(
-                    Frame.MAXIMIZED_BOTH
-            );
+            maximizeRestoreBounds = currentFrame.getBounds();
+            manualMaximizedBounds = JavaWindowSnapHandler.workArea(currentFrame.getGraphicsConfiguration());
+            currentFrame.setBounds(manualMaximizedBounds);
         }
-
+        currentFrame.validate();
+        currentFrame.repaint();
+        System.out.println("[Borderless] Maximize/restore bounds=" + currentFrame.getBounds()
+                + " target=" + manualMaximizedBounds);
         updateMaximize();
         updateExpansion();
     }
@@ -1954,8 +1876,10 @@ public class BorderlessClientPlugin extends Plugin
         if (fullscreen
                 && !switching
                 && !correcting
+                && !minimizing
                 && fullscreenBounds != null
                 && frame != null
+                && (frame.getExtendedState() & Frame.ICONIFIED) == 0
                 && !frame.getBounds().equals(
                 fullscreenBounds)
                 && correctionTimer != null)
@@ -1969,7 +1893,9 @@ public class BorderlessClientPlugin extends Plugin
         if (!fullscreen
                 || switching
                 || correcting
+                || minimizing
                 || frame == null
+                || (frame.getExtendedState() & Frame.ICONIFIED) != 0
                 || fullscreenBounds == null
                 || !frame.isDisplayable()
                 || frame.getBounds().equals(
@@ -2017,7 +1943,9 @@ public class BorderlessClientPlugin extends Plugin
                 || switching
                 || device == null
                 || graphics == null
-                || frame == null)
+                || frame == null
+                || minimizing
+                || (frame.getExtendedState() & Frame.ICONIFIED) != 0)
         {
             return;
         }
@@ -2174,16 +2102,10 @@ public class BorderlessClientPlugin extends Plugin
 
         device = graphics.getDevice();
 
-        dragging = false;
-        dragOffset = null;
+        cancelDrag();
 
         fullscreen = true;
 
-        // V0.7.8:
-        // Remove native snapping integration before
-        // switching to fullscreen.
-
-        suspendNativeWindows();
 
         if (resizeHandler != null)
         {
@@ -2206,6 +2128,7 @@ public class BorderlessClientPlugin extends Plugin
             return;
         }
 
+        boolean iconified = (frame.getExtendedState() & Frame.ICONIFIED) != 0;
         fullscreen = false;
 
         correctionTimer.stop();
@@ -2233,29 +2156,19 @@ public class BorderlessClientPlugin extends Plugin
             frame.setBounds(windowedBounds);
         }
 
-        frame.setExtendedState(windowedState);
+        frame.setExtendedState(windowedState | (iconified ? Frame.ICONIFIED : 0));
 
         if (resizeHandler != null)
         {
             resizeHandler.setFullscreen(false);
         }
 
-        // V0.7.8:
-        // Restore native Windows snapping when
-        // returning to windowed mode.
-        //
-        // Do not reinstall during plugin shutdown.
-
-        if (applied)
-        {
-            updateNativeWindows();
-        }
 
         updateControls();
 
         frame.validate();
         frame.repaint();
-        frame.requestFocus();
+        if (!iconified) frame.requestFocus();
 
         windowedBounds = null;
     }
@@ -2372,8 +2285,12 @@ public class BorderlessClientPlugin extends Plugin
                         consumed.clear();
                     }
 
-                    dragging = false;
-                    dragOffset = null;
+                    // A moving heavyweight canvas can temporarily lose focus.
+                    // Do not discard a drag before its release is observed.
+                    if (dragging)
+                    {
+                        System.out.println("[Borderless] Focus lost during drag");
+                    }
 
                     if (buttonDragging)
                     {
@@ -2417,7 +2334,7 @@ public class BorderlessClientPlugin extends Plugin
     }
 
     // ========================================
-    // V0.7.8 NATIVE WINDOW DRAGGING
+    // JAVA WINDOW DRAGGING
     // ========================================
 
     private final MouseAdapter dragListener =
@@ -2437,25 +2354,14 @@ public class BorderlessClientPlugin extends Plugin
                         return;
                     }
 
-                    // Prefer native Windows dragging.
-                    //
-                    // Windows handles the move operation
-                    // and may provide native Snap Assist.
-
-                    if (beginNativeWindowDrag())
-                    {
-                        dragging = false;
-                        dragOffset = null;
-
-                        e.consume();
-
-                        return;
-                    }
-
-                    // Fall back to the original Java
-                    // window movement implementation.
-
+                    manualMaximizedBounds = null;
+                    maximizeRestoreBounds = null;
+                    cancelDrag();
+                    dragMoved = false;
                     dragging = true;
+                    dragStart = e.getLocationOnScreen();
+                    dragOrigin = frame.getLocation();
+                    System.out.println("[Borderless] Drag started at " + dragStart);
 
                     dragOffset =
                             e.getLocationOnScreen();
@@ -2477,12 +2383,11 @@ public class BorderlessClientPlugin extends Plugin
                     Point p = e.getLocationOnScreen();
 
                     frame.setLocation(
-                            frame.getX()
-                                    + p.x - dragOffset.x,
-                            frame.getY()
-                                    + p.y - dragOffset.y
+                            dragOrigin.x + p.x - dragStart.x,
+                            dragOrigin.y + p.y - dragStart.y
                     );
 
+                    dragMoved |= !p.equals(dragOffset);
                     dragOffset = p;
 
                     e.consume();
@@ -2491,13 +2396,11 @@ public class BorderlessClientPlugin extends Plugin
                 @Override
                 public void mouseReleased(MouseEvent e)
                 {
-                    if (dragging)
+                    if (dragging && SwingUtilities.isLeftMouseButton(e))
                     {
+                        finishDrag(e.getLocationOnScreen());
                         e.consume();
                     }
-
-                    dragging = false;
-                    dragOffset = null;
                 }
             };
 
@@ -2574,6 +2477,7 @@ public class BorderlessClientPlugin extends Plugin
 
         frame.setExtendedState(state);
 
+        Toolkit.getDefaultToolkit().addAWTEventListener(releaseObserver, AWTEvent.MOUSE_EVENT_MASK);
         canvas.addMouseListener(dragListener);
 
         canvas.addMouseMotionListener(
@@ -2627,14 +2531,6 @@ public class BorderlessClientPlugin extends Plugin
         {
             enterFullscreen();
         }
-        else
-        {
-            // V0.7.8:
-            // Install native integration only after
-            // the JFrame's native peer exists.
-
-            installNativeWindows();
-        }
 
         updateControls();
 
@@ -2677,22 +2573,6 @@ public class BorderlessClientPlugin extends Plugin
         System.out.println(
                 "[Borderless] OBS compatibility mode: "
                         + config.obsCompatibilityMode()
-        );
-
-        System.out.println(
-                "[Borderless] Windows snapping enabled: "
-                        + config.enableWindowsSnapping()
-        );
-
-        System.out.println(
-                "[Borderless] Native dragging enabled: "
-                        + config.nativeWindowDragging()
-        );
-
-        System.out.println(
-                "[Borderless] Native Windows integration active: "
-                        + (nativeWindowsHandler != null
-                        && nativeWindowsHandler.isActive())
         );
 
         System.out.println(
@@ -2761,19 +2641,6 @@ public class BorderlessClientPlugin extends Plugin
                     {
                         applyFullscreen();
                     }
-
-                    break;
-
-                // V0.7.8:
-                // Native Windows integration settings.
-
-                case "enableWindowsSnapping":
-                case "nativeWindowDragging":
-
-                    dragging = false;
-                    dragOffset = null;
-
-                    updateNativeWindows();
 
                     break;
 
@@ -2848,12 +2715,8 @@ public class BorderlessClientPlugin extends Plugin
         }
 
         applied = false;
+        minimizing = false;
 
-        // V0.7.8:
-        // Remove the native window procedure before
-        // disposing or recreating the JFrame.
-
-        removeNativeWindows();
 
         if (buttonDragging)
         {
@@ -2927,6 +2790,8 @@ public class BorderlessClientPlugin extends Plugin
             resizeHandler = null;
         }
 
+        Toolkit.getDefaultToolkit().removeAWTEventListener(releaseObserver);
+        cancelDrag();
         canvas.removeMouseListener(
                 dragListener
         );
@@ -3011,13 +2876,6 @@ public class BorderlessClientPlugin extends Plugin
             frame.repaint();
         }
 
-        // Retry native cleanup if the original
-        // window destruction completed removal.
-
-        if (nativeWindowsHandler != null)
-        {
-            removeNativeWindows();
-        }
 
         frame = null;
         canvas = null;
@@ -3025,6 +2883,7 @@ public class BorderlessClientPlugin extends Plugin
         originalMenuBar = null;
         windowedBounds = null;
         maximizeRestoreBounds = null;
+        manualMaximizedBounds = null;
         correctionTimer = null;
 
         System.out.println(
